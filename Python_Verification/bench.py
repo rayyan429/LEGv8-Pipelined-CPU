@@ -5,20 +5,21 @@
 #
 # Part 1: a tiny assembler + the benchmark programs, written as assembly instead of hex.
 # Part 2: the runner. For each version x benchmark:
-#   1. legv8_iss.py runs the program -> how many instructions it executes (the "work")
+#   1. legv8_iss.py runs the program -> instructions, branches, loads, load-use pairs (the "work")
 #   2. PipelinedTrace_tb.v runs it on that CPU -> cycles, stalls, branch redirects, flushes
-#   3. CPI = cycles / instructions
+#   3. metrics: CPI, IPC (throughput), execution time, latency, CPI breakdown,
+#      branch penalty + prediction accuracy, load-use stalls, speedups
 # The single-cycle CPU always takes exactly 1 cycle per instruction (CPI = 1), but its
 # clock has to be slow enough for a whole instruction; the pipeline's only needs one stage.
 #
 # Run verify.py first: speed numbers only mean something if every version is correct.
-# Writes results.md (tables) and results_cpi.png (if matplotlib is installed).
+# Writes results.md (tables) plus results_cpi.png and results_breakdown.png (if matplotlib is installed).
 
 import re
 import subprocess
 import sys
 from legv8_iss import LEGv8, load_data, load_instructions
-from paths import ROOT, src   # finds each file in its folder (ALU/, Pipeline/, ...)
+from paths import ROOT, src as path_of   # finds each file in its folder (ALU/, Pipeline/, ...)
 
 
 # ============================================================
@@ -182,8 +183,37 @@ dot:
         STUR X21, [XZR, #0x68]     // stop
 """)
 
-ALL = [PROGRAM8, BENCH_BRANCH, BENCH_LOAD, BENCH_MIXED]
-BENCHMARKS = [BENCH_BRANCH, BENCH_LOAD, BENCH_MIXED]
+# Load-use: walk a circular linked list (pointer chasing).
+# Every load's value is needed by the very next instruction, twice per node:
+# the next pointer feeds the next load's address, and the value feeds the ADD.
+BENCH_LOADUSE = ("Bench D (load-use, linked list)", 0x380, """
+        MOVZ X10, #0x200           // 16 nodes of 16 bytes at 0x200: [next pointer, value]
+        ADDI X11, XZR, #16
+        ADDI X12, XZR, #1          // value = 1
+build:
+        ADDI X13, X10, #16         // address of the next node
+        STUR X13, [X10, #0]        // node.next
+        STUR X12, [X10, #8]        // node.value
+        ADDI X12, X12, #1
+        ADDI X10, X10, #16
+        SUBI X11, X11, #1
+        CBNZ X11, build
+        MOVZ X13, #0x200
+        STUR X13, [X10, #-16]      // last node points back to the first (circular)
+        MOVZ X1, #0x200            // p = first node
+        ADDI X4, XZR, #2000        // steps
+        ADD  X3, XZR, XZR          // sum = 0
+chase:
+        LDUR X1, [X1, #0]          // p = p.next
+        LDUR X2, [X1, #8]          // uses p right away (load-use)
+        ADD  X3, X3, X2            // uses the value right away (load-use)
+        SUBI X4, X4, #1
+        CBNZ X4, chase
+        STUR X3, [XZR, #0x70]      // stop
+""")
+
+ALL = [PROGRAM8, BENCH_BRANCH, BENCH_LOAD, BENCH_MIXED, BENCH_LOADUSE]
+BENCHMARKS = [BENCH_BRANCH, BENCH_LOAD, BENCH_MIXED, BENCH_LOADUSE]
 
 
 def stop_pc(prog):
@@ -206,7 +236,7 @@ def write_programs():
     verilog.append("\t// ---- BENCH END ----\n")
     block = "\n".join(verilog)
 
-    path = src("InstructionMemory.v")
+    path = path_of("InstructionMemory.v")
     s = open(path).read()
     if "BENCH START" in s:
         s = re.sub(r"\t// ---- BENCH START.*?BENCH END ----\n", lambda _: block, s, flags=re.S)
@@ -221,19 +251,54 @@ def write_programs():
 # PART 2: RUNNER
 # ============================================================
 VERSIONS = [
-    ("Before  no forwarding",      src("PipelinedProc_before.v")),
-    ("D1  forwarding, branch@MEM", src("PipelinedProc_D1.v")),
-    ("D3  branch@ID + predictor",  src("PipelinedProc_D3.v")),
+    ("Before  no forwarding",      path_of("PipelinedProc_before.v")),
+    ("D1  forwarding, branch@MEM", path_of("PipelinedProc_D1.v")),
+    ("D3  branch@ID + predictor",  path_of("PipelinedProc_D3.v")),
 ]
-COMMON = [src(f) for f in ["PipelinedTrace_tb.v", "SingleCycleControl.v", "ALU.v", "SignExtender.v",
+COMMON = [path_of(f) for f in ["PipelinedTrace_tb.v", "SingleCycleControl.v", "ALU.v", "SignExtender.v",
                            "RegisterFile.v", "InstructionMemory.v", "DataMemory.v"]]
 
+# ---- timing model (used only for the time / latency / throughput columns) ----
+# There is no FPGA timing yet, so clock periods come from the textbook stage delays
+# (Patterson & Hennessy, ARM edition, ch. 4): fetch 200 ps, register read 100 ps,
+# ALU 200 ps, data memory 200 ps, register write 100 ps.
+#   single-cycle: the clock must fit all of them   -> 800 ps
+#   pipeline:     the clock must fit the slowest stage -> 200 ps
+SINGLE_CYCLE_PS = 800
+PIPELINE_PS = 200
+STAGES = 5
 
-def instruction_count(start, stop):
-    cpu = LEGv8(load_instructions(src("InstructionMemory.v")), load_data(src("DataMemory.v")))
+
+def reads(w):
+    """Registers an instruction word reads (same rules as ID_readsA / ID_readsB)."""
+    op = w >> 21
+    rd, rn, rm = w & 31, (w >> 5) & 31, (w >> 16) & 31
+    if op in (0b10001011000, 0b11001011000, 0b10001010000, 0b10101010000, 0b10011011000):
+        regs = {rn, rm}                                   # R-type
+    elif op == 0b11111000000:
+        regs = {rn, rd}                                   # STUR: base + store data
+    elif op == 0b11111000010 or op >> 1 in (0b1001000100, 0b1101000100) \
+            or op in (0b11010011011, 0b11010011010):
+        regs = {rn}                                       # LDUR, ADDI/SUBI, LSL/LSR
+    elif op >> 3 in (0b10110100, 0b10110101):
+        regs = {rd}                                       # CBZ/CBNZ test Rt
+    else:
+        regs = set()                                      # MOVZ, B
+    return regs - {31}
+
+
+def program_stats(start, stop):
+    """Run the golden model: how much work the program is, and how many hazards it contains."""
+    imem = load_instructions(path_of("InstructionMemory.v"))
+    cpu = LEGv8(imem, load_data(path_of("DataMemory.v")))
     log = cpu.run(start, stop, max_steps=100000)
+    words = [imem[pc] for pc, _, _ in log]
     n_branch = sum(1 for _, asm, _ in log if asm.split()[0] in ("B", "CBZ", "CBNZ"))
-    return len(log), n_branch
+    n_load = sum(1 for w in words if w >> 21 == 0b11111000010)
+    # load-use pair: a load whose register is read by the very next instruction
+    n_loaduse = sum(1 for a, b in zip(words, words[1:])
+                    if a >> 21 == 0b11111000010 and (a & 31) != 31 and (a & 31) in reads(b))
+    return dict(instructions=len(log), branch_instr=n_branch, loads=n_load, loaduse_pairs=n_loaduse)
 
 
 def run_version(cpu_file, start, stop):
@@ -249,98 +314,186 @@ def run_version(cpu_file, start, stop):
     return {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", m.group(1))}
 
 
+def derive(r):
+    """Every metric, from the raw counters. Works on one run or on a sum of runs."""
+    n, nb = r["instructions"], r["branch_instr"]
+    r["cpi"] = r["cycles"] / n
+    r["ipc"] = n / r["cycles"]
+    r["data_stalls"] = r["stalls"] - r["bstalls"]          # waiting for a register value (not branches)
+    r["branch_lost"] = r["flushed"] + r["bstalls"]         # cycles lost because of branches
+    r["fill"] = r["cycles"] - n - r["data_stalls"] - r["branch_lost"]   # pipeline fill / drain
+    r["branch_penalty"] = r["branch_lost"] / nb if nb else 0
+    r["accuracy"] = 100 * (1 - r["redirects"] / nb) if nb else 100
+    r["time_us"] = r["cycles"] * PIPELINE_PS / 1e6
+    r["mips"] = r["ipc"] * 1e6 / PIPELINE_PS                # million instructions / second
+    return r
+
+
+def total(rows):
+    keys = ["cycles", "stalls", "bstalls", "branches", "redirects", "flushed",
+            "instructions", "branch_instr", "loads", "loaduse_pairs"]
+    return derive({k: sum(r[k] for r in rows) for k in keys})
+
+
+def pct_less(before, after):
+    return 100 * (before - after) / before if before else 0
+
+
+def ratio(before, after):
+    return f"{before / after:.2f}x" if after else "all removed"
+
+
 def main():
     rows = []
-    for bname, start, _ in BENCHMARKS:
-        stop = stop_pc((bname, start, _))
-        n, nb = instruction_count(start, stop)
-        print(f"\n{bname}: {n} instructions executed, {nb} of them branches ({100*nb/n:.0f}%)")
-        base_cycles = None
+    for bname, start, text in BENCHMARKS:
+        stop = stop_pc((bname, start, text))
+        p = program_stats(start, stop)
+        print(f"\n{bname}: {p['instructions']} instructions, {p['branch_instr']} branches, "
+              f"{p['loads']} loads, {p['loaduse_pairs']} load-use pairs")
         for vname, vfile in VERSIONS:
-            r = run_version(vfile, start, stop)
-            if base_cycles is None:
-                base_cycles = r["cycles"]
-            # branch cost = cycles lost because of branches (wrong-path flushes + waiting for
-            # the CBZ/CBNZ register), averaged over every branch executed
-            r.update(bench=bname, version=vname, instructions=n, branch_instr=nb,
-                     cpi=r["cycles"] / n, speedup=base_cycles / r["cycles"],
-                     branch_cost=(r["flushed"] + r["bstalls"]) / nb,
-                     mispredict=100 * r["redirects"] / nb)
+            r = derive({**run_version(vfile, start, stop), **p, "bench": bname, "version": vname})
             rows.append(r)
-            print(f"  {vname:28s} cycles={r['cycles']:6d}  CPI={r['cpi']:.3f}  stalls={r['stalls']:5d}"
-                  f"  wrong guesses={r['redirects']:5d}  flushed={r['flushed']:5d}"
-                  f"  cycles lost/branch={r['branch_cost']:.2f}  speedup vs before={r['speedup']:.2f}x")
+            print(f"  {vname:28s} cycles={r['cycles']:6d}  CPI={r['cpi']:.3f}  data stalls={r['data_stalls']:5d}"
+                  f"  branch cycles lost={r['branch_lost']:5d}  accuracy={r['accuracy']:.1f}%")
+
+    vnames = [v[0] for v in VERSIONS]
+    short = {v: v.split("  ")[0] for v in vnames}
+    tot = {v: total([r for r in rows if r["version"] == v]) for v in vnames}
+    b0 = tot[vnames[0]]
+    n_all = b0["instructions"]
+    sc_time_us = n_all * SINGLE_CYCLE_PS / 1e6           # single-cycle: 1 instruction per 800 ps clock
 
     # ---- write results ----
-    with open(ROOT / "results.md", "w") as f:
-        f.write("# LEGv8 pipeline benchmark results\n\n")
-        f.write("Every version was checked against the Python golden model (verify.py) on all programs first.\n\n")
-        f.write("- **CPI** = cycles / instructions executed (single-cycle CPU: 1.000 by design, but its clock must fit a whole instruction; the real clock speeds come from the FPGA step)\n")
-        f.write("- **Speedup** = cycles(before) / cycles(version): same program, same clock\n")
-        f.write("- **Wrong guesses** = branches where fetch went the wrong way (before/D1 always guess \"not taken\")\n")
-        f.write("- **Cycles lost / branch** = (wrong-path flushes + CBZ/CBNZ operand stalls) / branches\n\n")
+    with open(ROOT / "results.md", "w", encoding="utf-8") as f:
+        w = f.write
+        w("# LEGv8 pipeline benchmark results\n\n")
+        w("Every version was checked against the Python golden model (verify.py) on all programs first.\n")
+        w(f"Cycle counts come from simulation. Times use the textbook stage delays: single-cycle clock "
+          f"{SINGLE_CYCLE_PS} ps, pipeline clock {PIPELINE_PS} ps (slowest stage).\n\n")
 
-        f.write("## Summary (all 3 benchmarks together)\n\n")
-        f.write("| Version | Total cycles | CPI | Speedup vs before | Cycles lost / branch | Wrong-guess rate |\n")
-        f.write("|---|---|---|---|---|---|\n")
-        total_n = sum(r["instructions"] for r in rows if r["version"] == VERSIONS[0][0])
-        total_b = sum(r["branch_instr"] for r in rows if r["version"] == VERSIONS[0][0])
-        base = None
-        for vname, _ in VERSIONS:
-            sub = [r for r in rows if r["version"] == vname]
-            cyc = sum(r["cycles"] for r in sub)
-            lost = sum(r["flushed"] + r["bstalls"] for r in sub)
-            wrong = sum(r["redirects"] for r in sub)
-            base = base or cyc
-            f.write(f"| {vname} | {cyc} | {cyc/total_n:.3f} | {base/cyc:.2f}x | {lost/total_b:.2f} | "
-                    f"{100*wrong/total_b:.1f}% |\n")
-        f.write(f"| Single-cycle (reference) | {total_n} | 1.000 | n/a (slower clock) | 0 | n/a |\n\n")
+        w("## 1. Overall: throughput and execution time (all 4 benchmarks)\n\n")
+        w("| Version | Cycles | CPI | IPC (throughput) | Execution time | Speedup vs before | Speedup vs single-cycle |\n")
+        w("|---|---|---|---|---|---|---|\n")
+        w(f"| Single-cycle | {n_all} | 1.000 | 1.000 | {sc_time_us:.1f} µs | n/a | 1.00x |\n")
+        for v in vnames:
+            t = tot[v]
+            w(f"| {v} | {t['cycles']} | {t['cpi']:.3f} | {t['ipc']:.3f} | {t['time_us']:.1f} µs | "
+              f"{b0['cycles'] / t['cycles']:.2f}x | {sc_time_us / t['time_us']:.2f}x |\n")
 
+        w("\n## 2. Latency vs. throughput\n\n")
+        w("Pipelining makes each instruction take longer from start to finish, but finishes far more instructions per second.\n\n")
+        w("| Design | Clock period | Latency of one instruction | Peak throughput | Measured throughput |\n")
+        w("|---|---|---|---|---|\n")
+        w(f"| Single-cycle | {SINGLE_CYCLE_PS} ps | {SINGLE_CYCLE_PS} ps (1 cycle) | {1e6 / SINGLE_CYCLE_PS:.0f} MIPS | "
+          f"{1e6 / SINGLE_CYCLE_PS:.0f} MIPS |\n")
+        for v in vnames:
+            w(f"| {v} | {PIPELINE_PS} ps | {STAGES * PIPELINE_PS} ps ({STAGES} cycles) | {1e6 / PIPELINE_PS:.0f} MIPS | "
+              f"{tot[v]['mips']:.0f} MIPS |\n")
+
+        w("\n## 3. Where the cycles go (CPI breakdown, all benchmarks)\n\n")
+        w("| Version | Base | + Data-hazard stalls | + Branch penalty | + Pipeline fill | = CPI |\n")
+        w("|---|---|---|---|---|---|\n")
+        for v in vnames:
+            t, n = tot[v], tot[v]["instructions"]
+            w(f"| {v} | 1.000 | {t['data_stalls'] / n:.3f} | {t['branch_lost'] / n:.3f} | {t['fill'] / n:.3f} | "
+              f"{t['cpi']:.3f} |\n")
+
+        w("\n## 4. Branches (all benchmarks)\n\n")
+        w(f"{b0['branch_instr']} branches executed. Branch penalty = (wrong-path flushes + CBZ/CBNZ operand stalls) / branches.\n\n")
+        w("| Version | Wrong guesses | Prediction accuracy | Cycles lost to branches | Penalty / branch | Penalty reduction vs before | Branch speedup |\n")
+        w("|---|---|---|---|---|---|---|\n")
+        for v in vnames:
+            t = tot[v]
+            w(f"| {v} | {t['redirects']} | {t['accuracy']:.1f}% | {t['branch_lost']} | {t['branch_penalty']:.2f} cycles | "
+              f"{pct_less(b0['branch_penalty'], t['branch_penalty']):.0f}% | {ratio(b0['branch_lost'], t['branch_lost'])} |\n")
+
+        lu = [r for r in rows if r["bench"] == BENCH_LOADUSE[0]]
+        w(f"\n## 5. Load-use hazards ({BENCH_LOADUSE[0]})\n\n")
+        w(f"{lu[0]['instructions']} instructions, {lu[0]['loads']} loads, {lu[0]['loaduse_pairs']} load-use pairs "
+          "(a load whose value is needed by the very next instruction).\n\n")
+        w("| Version | Cycles | CPI | Data-hazard stall cycles | Stalls / load-use pair | Stall reduction vs before | Speedup vs before |\n")
+        w("|---|---|---|---|---|---|---|\n")
+        for r in lu:
+            w(f"| {r['version']} | {r['cycles']} | {r['cpi']:.3f} | {r['data_stalls']} | "
+              f"{r['data_stalls'] / r['loaduse_pairs']:.2f} | {pct_less(lu[0]['data_stalls'], r['data_stalls']):.0f}% | "
+              f"{lu[0]['cycles'] / r['cycles']:.2f}x |\n")
+
+        w("\n## 6. Per benchmark\n\n")
         for bname, _, _ in BENCHMARKS:
             sub = [r for r in rows if r["bench"] == bname]
-            f.write(f"## {bname}\n\n{sub[0]['instructions']} instructions executed, "
-                    f"{sub[0]['branch_instr']} branches ({100*sub[0]['branch_instr']/sub[0]['instructions']:.0f}%)\n\n")
-            f.write("| Version | Cycles | CPI | Stall cycles (branch-operand) | Wrong guesses | Flushed | "
-                    "Cycles lost / branch | Speedup vs before |\n")
-            f.write("|---|---|---|---|---|---|---|---|\n")
+            s = sub[0]
+            w(f"### {bname}\n\n{s['instructions']} instructions, {s['branch_instr']} branches "
+              f"({100 * s['branch_instr'] / s['instructions']:.0f}%), {s['loads']} loads, {s['loaduse_pairs']} load-use pairs\n\n")
+            w("| Version | Cycles | CPI | IPC | Data stalls | Branch cycles lost | Wrong guesses | Accuracy | Speedup vs before |\n")
+            w("|---|---|---|---|---|---|---|---|---|\n")
             for r in sub:
-                f.write(f"| {r['version']} | {r['cycles']} | {r['cpi']:.3f} | {r['stalls']} ({r['bstalls']}) | "
-                        f"{r['redirects']} ({r['mispredict']:.1f}%) | {r['flushed']} | {r['branch_cost']:.2f} | "
-                        f"{r['speedup']:.2f}x |\n")
-            f.write("\n")
+                w(f"| {r['version']} | {r['cycles']} | {r['cpi']:.3f} | {r['ipc']:.3f} | {r['data_stalls']} | "
+                  f"{r['branch_lost']} | {r['redirects']} | {r['accuracy']:.1f}% | {s['cycles'] / r['cycles']:.2f}x |\n")
+            w("\n")
 
-    # ---- chart (optional: needs matplotlib) ----
+    # ---- charts (optional: needs matplotlib) ----
     try:
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
     except ImportError:
-        plt = None
-    if plt:
-        shades = ["#84b9f3", "#2370cd", "#0e3d7e"]   # one blue, light -> dark = older -> newer
-        benches = [b[0].split(" (")[0] + "\n(" + b[0].split(" (")[1] for b in BENCHMARKS]
-        fig, ax = plt.subplots(figsize=(8, 4.2), dpi=150)
-        w = 0.26
-        for i, (vname, _) in enumerate(VERSIONS):
-            vals = [r["cpi"] for r in rows if r["version"] == vname]
-            xs = [j + (i - (len(VERSIONS) - 1) / 2) * w for j in range(len(BENCHMARKS))]
-            bars = ax.bar(xs, vals, w - 0.03, color=shades[i], label=vname.split("  ")[0] + ": " + vname.split("  ")[1].strip())
-            for x, v in zip(xs, vals):
-                ax.text(x, v + 0.03, f"{v:.2f}", ha="center", va="bottom", fontsize=7, color="#191919")
-        ax.axhline(1.0, color="#666666", lw=1, ls="--", label="ideal pipeline (CPI = 1)")
-        ax.set_xticks(range(len(BENCHMARKS)), benches, fontsize=8, color="#191919")
-        ax.set_ylabel("Cycles per instruction (lower is better)", fontsize=9, color="#191919")
-        ax.set_title("LEGv8 5-stage pipeline: CPI by design version", fontsize=11, color="#191919", loc="left")
+        print("matplotlib not installed: skipped the charts")
+        print("Wrote results.md")
+        return
+
+    ink, muted, grid = "#191919", "#666666", "#eeeeee"
+
+    def style(ax, title, ylabel):
+        ax.set_title(title, fontsize=11, color=ink, loc="left")
+        ax.set_ylabel(ylabel, fontsize=9, color=ink)
         ax.spines[["top", "right"]].set_visible(False)
         ax.spines[["left", "bottom"]].set_color("#bbbbbb")
-        ax.tick_params(colors="#666666")
-        ax.yaxis.grid(True, color="#eeeeee"); ax.set_axisbelow(True)
-        ax.legend(frameon=False, fontsize=8, ncol=2, loc="upper right")
-        ax.set_ylim(0, max(r["cpi"] for r in rows) * 1.18)
-        fig.tight_layout()
-        fig.savefig(ROOT / "results_cpi.png")
-        print("Wrote results_cpi.png")
+        ax.tick_params(colors=muted)
+        ax.yaxis.grid(True, color=grid)
+        ax.set_axisbelow(True)
 
+    # chart 1: CPI per benchmark per version
+    shades = ["#84b9f3", "#2370cd", "#0e3d7e"]          # one blue, light -> dark = older -> newer
+    benches = [b[0].split(" (")[0] + "\n(" + b[0].split(" (")[1] for b in BENCHMARKS]
+    fig, ax = plt.subplots(figsize=(9, 4.4), dpi=150)
+    wdt = 0.26
+    for i, v in enumerate(vnames):
+        vals = [r["cpi"] for r in rows if r["version"] == v]
+        xs = [j + (i - (len(vnames) - 1) / 2) * wdt for j in range(len(BENCHMARKS))]
+        ax.bar(xs, vals, wdt - 0.03, color=shades[i], label=v.split("  ")[0] + ": " + v.split("  ")[1].strip())
+        for x, val in zip(xs, vals):
+            ax.text(x, val + 0.03, f"{val:.2f}", ha="center", va="bottom", fontsize=7, color=ink)
+    ax.axhline(1.0, color=muted, lw=1, ls="--", label="ideal pipeline (CPI = 1)")
+    ax.set_xticks(range(len(BENCHMARKS)), benches, fontsize=8, color=ink)
+    style(ax, "LEGv8 5-stage pipeline: CPI by design version", "Cycles per instruction (lower is better)")
+    ax.legend(frameon=False, fontsize=8, ncol=2, loc="upper right")
+    ax.set_ylim(0, max(r["cpi"] for r in rows) * 1.2)
+    fig.tight_layout()
+    fig.savefig(ROOT / "results_cpi.png")
+    plt.close(fig)
+
+    # chart 2: CPI breakdown (where the cycles go), all benchmarks
+    parts = [("Base (1 per instruction)", lambda t: 1.0, "#c9c9c9"),
+             ("Data-hazard stalls", lambda t: t["data_stalls"] / t["instructions"], "#2370cd"),
+             ("Branch penalty", lambda t: t["branch_lost"] / t["instructions"], "#e8833a"),
+             ("Pipeline fill", lambda t: t["fill"] / t["instructions"], "#8a8a8a")]
+    fig, ax = plt.subplots(figsize=(7, 4.2), dpi=150)
+    labels = [short[v] for v in vnames]
+    bottom = [0.0] * len(vnames)
+    for name, fn, color in parts:
+        vals = [fn(tot[v]) for v in vnames]
+        ax.bar(labels, vals, 0.55, bottom=bottom, color=color, label=name)
+        bottom = [b + v for b, v in zip(bottom, vals)]
+    for x, v in enumerate(vnames):
+        ax.text(x, bottom[x] + 0.03, f"CPI {tot[v]['cpi']:.2f}", ha="center", va="bottom", fontsize=8, color=ink)
+    style(ax, "Where the cycles go (all benchmarks)", "Cycles per instruction")
+    ax.legend(frameon=False, fontsize=8, loc="upper right")
+    ax.set_ylim(0, max(bottom) * 1.15)
+    fig.tight_layout()
+    fig.savefig(ROOT / "results_breakdown.png")
+    plt.close(fig)
+
+    print("Wrote results_cpi.png, results_breakdown.png")
     print("Wrote results.md")
 
 

@@ -259,6 +259,29 @@ module InstructionMemory(Data, Address);
 	63'h314: Data = 32'hB5FFFE8D;   // CBNZ X13, dpass
 	63'h318: Data = 32'hF80603F4;   // STUR X20, [XZR, #0x60]
 	63'h31c: Data = 32'hF80683F5;   // STUR X21, [XZR, #0x68]
+
+	/* Bench D (load-use, linked list): 0x380 - 0x3D0 */
+	63'h380: Data = 32'hD280400A;   // MOVZ X10, #0x200
+	63'h384: Data = 32'h910043EB;   // ADDI X11, XZR, #16
+	63'h388: Data = 32'h910007EC;   // ADDI X12, XZR, #1
+	63'h38c: Data = 32'h9100414D;   // ADDI X13, X10, #16
+	63'h390: Data = 32'hF800014D;   // STUR X13, [X10, #0]
+	63'h394: Data = 32'hF800814C;   // STUR X12, [X10, #8]
+	63'h398: Data = 32'h9100058C;   // ADDI X12, X12, #1
+	63'h39c: Data = 32'h9100414A;   // ADDI X10, X10, #16
+	63'h3a0: Data = 32'hD100056B;   // SUBI X11, X11, #1
+	63'h3a4: Data = 32'hB5FFFF4B;   // CBNZ X11, build
+	63'h3a8: Data = 32'hD280400D;   // MOVZ X13, #0x200
+	63'h3ac: Data = 32'hF81F014D;   // STUR X13, [X10, #-16]
+	63'h3b0: Data = 32'hD2804001;   // MOVZ X1, #0x200
+	63'h3b4: Data = 32'h911F43E4;   // ADDI X4, XZR, #2000
+	63'h3b8: Data = 32'h8B1F03E3;   // ADD  X3, XZR, XZR
+	63'h3bc: Data = 32'hF8400021;   // LDUR X1, [X1, #0]
+	63'h3c0: Data = 32'hF8408022;   // LDUR X2, [X1, #8]
+	63'h3c4: Data = 32'h8B020063;   // ADD  X3, X3, X2
+	63'h3c8: Data = 32'hD1000484;   // SUBI X4, X4, #1
+	63'h3cc: Data = 32'hB5FFFF84;   // CBNZ X4, chase
+	63'h3d0: Data = 32'hF80703E3;   // STUR X3, [XZR, #0x70]
 	// ---- BENCH END ----
 
 	default: Data = 32'hXXXXXXXX;

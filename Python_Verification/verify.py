@@ -23,6 +23,7 @@ PROGRAMS = [
     ("Bench A (branch-heavy loops)",                0x110, 0x148),
     ("Bench B (load-heavy array sum)",              0x200, 0x24C),
     ("Bench C (mixed dot product)",                 0x2B0, 0x31C),
+    ("Bench D (load-use, linked list)",             0x380, 0x3D0),
 ]
 
 

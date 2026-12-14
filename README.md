@@ -101,6 +101,7 @@ The single-cycle CPU the pipeline is built from. The blue lines are the control 
 | Bench A | `0x110–0x148` | Branch-heavy nested loops (~10k instructions, 34% branches) |
 | Bench B | `0x200–0x24C` | Load-heavy array sum (~10k instructions) |
 | Bench C | `0x2B0–0x31C` | Mixed dot product with MUL / LSR / ORR (~10k instructions) |
+| Bench D | `0x380–0x3D0` | Load-use: linked-list pointer chasing, 4,000 load-use pairs (~10k instructions) |
 
 Benchmarks are written in assembly in [`bench.py`](Python_Verification/bench.py), which has a small built-in assembler.
 
