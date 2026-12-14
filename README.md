@@ -150,14 +150,12 @@ Benchmarks are written in assembly in [`bench.py`](Python_Verification/bench.py)
 ### 1. Forwarding: Program 3 (MUL), `0x58–0x60`
 A result goes straight to the next instruction without waiting. When the MUL reaches EX, `ForwardB = 10` takes X10 from EX/MEM (1 instruction ahead) and `ForwardA = 01` takes X9 from MEM/WB (2 ahead), so `EX_aluout` = 6 × 7 = `0x2A` with no stall.
 
-<!-- <img src="Waveforms/pipeline/forwarding.png" alt="Forwarding waveform"> -->
-> _Waveform coming soon_
+<img src="Waveforms/pipeline/forwarding.png" alt="Forwarding waveform">
 
 ### 2. Load-use stall: Program 7, `0xBC–0xD0`
-The CPU waits exactly 1 cycle and inserts a bubble. Watch `stall` go high for one cycle while `currentpc` and `IFID_instruction` hold still and `IDEX_instruction` becomes a NOP.
+The CPU waits exactly 1 cycle and inserts a bubble. Each time a load (`IDEX_MemRead = 1`) is followed by an instruction that needs its value, `stall` goes high for one cycle: `currentpc` and `IFID_instruction` hold still, and `IDEX_instruction` becomes a NOP (`8B1F03FF`). The waiting instruction then gets the loaded value forwarded from MEM/WB (`ForwardA = 01`).
 
-<!-- <img src="Waveforms/pipeline/load_use_stall.png" alt="Load-use stall waveform"> -->
-> _Waveform coming soon_
+<img src="Waveforms/pipeline/load_use_stall.png" alt="Load-use stall waveform">
 
 ### 3. Branch prediction: Program 5 (CBNZ loop), `0x70–0x84`, on D3
 The predictor learns the loop. Watch `ID_redirect` fire on the first iteration (wrong guess), then stay low once the `bht` counter for the CBNZ moves to "taken" and `IF_predtaken` matches `ID_taken`.
