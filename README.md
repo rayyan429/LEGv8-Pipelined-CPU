@@ -169,8 +169,14 @@ Each stall lasts exactly 1 cycle, the minimum, because a loaded value only exist
 ### 3. Branch prediction: Program 5 (CBNZ loop), `0x70–0x84`, on D3
 The predictor learns the loop. Watch `ID_redirect` fire on the first iteration (wrong guess), then stay low once the `bht` counter for the CBNZ moves to "taken" and `IF_predtaken` matches `ID_taken`.
 
-<!-- <img src="Waveforms/pipeline/branch_prediction.png" alt="Branch prediction waveform"> -->
-> _Waveform coming soon_
+<img src="Waveforms/pipeline/branch_prediction.png" alt="Branch prediction waveform">
+
+**What you're seeing:** the loop `ADDI` (`9100094A`) → `SUBI` (`D1000529`) → `CBNZ` (`B5FFFFC9`) running after the predictor has already learned it. (The first iteration, where it guesses wrong, is just before this window.)
+- **Every time IF fetches the CBNZ, `IF_predtaken` goes high:** the 2-bit counter says "taken". Fetch jumps straight back to `0x78` instead of fetching the next instruction.
+- **In ID, `IFID_predtaken` matches `ID_taken`,** so `ID_redirect` stays low. A correct guess costs nothing.
+- **`bht_watch` goes from `10` (weakly taken) to `11` (strongly taken) at ~1500 ns.** The counter becomes more confident each time it's right.
+- **The CBNZ sits in ID for 2 cycles each time.** It needs X9 from the SUBI right before it, so it waits 1 cycle for the value (the branch-operand stall). The short red mark on `ID_taken` is that waiting cycle, when the value isn't known yet. It's ignored because the CBNZ isn't decided while stalled.
+- **At the far right, the loop exits:** X9 reaches 0 and the CBNZ isn't taken, but the counter guessed taken. `ID_redirect` fires and one wrong-path instruction is flushed. The counter drops only to `10`, so it would still predict the loop correctly the next time it runs.
 
 ### Unit testbenches
 
@@ -182,11 +188,31 @@ The predictor learns the loop. Watch `ID_redirect` fire on the first iteration (
 | Register file | Writes on the clock edge, reads right away, X31 always reads 0 |
 | Sign extender | I, D, CB, B, MOVZ and shift-amount immediates |
 
-<!-- <img src="Waveforms/unit/alu.png" alt="ALU waveform"> -->
-<!-- <img src="Waveforms/unit/control.png" alt="Control waveform"> -->
-<!-- <img src="Waveforms/unit/nextpc.png" alt="NextPC waveform"> -->
-<!-- <img src="Waveforms/unit/registerfile.png" alt="Register file waveform"> -->
-<!-- <img src="Waveforms/unit/signext.png" alt="Sign extender waveform"> -->
+#### ALU
+
+<img src="Waveforms/unit/alu.png" alt="ALU waveform">
+
+**What you're seeing:** the same random `BusA` and `BusB` run through the operations one after another. With `ALUCtrl = 0100` (MUL), `BusW` is the low 64 bits of A × B. At 4210 it switches to `0101` (PassB), and `BusW` becomes an exact copy of `BusB`. At 4220 it moves on to `0110` (LSL). `Zero` stays low because none of these results is 0. The testbench checks every result against its own calculation: 100 random pairs × 8 operations, plus edge cases like overflow, (−1) × (−1) and shifts by 0 and 63.
+
+#### NextPC
+
+<img src="Waveforms/unit/nextpc.png" alt="NextPC waveform">
+
+**What you're seeing:** two of the 16 control combinations the testbench steps through.
+- **Before 800:** `Uncondbranch = 1` (a B instruction), so `NextPC = CurrentPC + SignExtImm64`: the branch target.
+- **After 800:** `Branch = 0` and `Uncondbranch = 0`, so nothing branches and `NextPC = CurrentPC + 4`. The last bits go from `...101111` to `...110011` (+4).
+
+#### Register file
+
+<img src="Waveforms/unit/registerfile.png" alt="Register file waveform">
+
+**What you're seeing:** a write, then a read of the same register.
+- **At 155 ns:** the clock rises with `RegWr = 1` and `RW = 00111`, which stores `BusW` into X7.
+- **At 156 ns:** both read ports switch to X7 (`RA = 00111`, `RB = 7`).
+- **At 159 ns:** `BusA` and `BusB` change to exactly the value written. The 3 ns gap is the output delay in `RegisterFile.v`. Writes happen only on the clock edge, and reads are available straight away.
+
+#### Control unit and sign extender
+
 > _Waveforms coming soon_
 
 To make any of these yourself, see [How to Run, step 5](#5-make-the-waveforms).
