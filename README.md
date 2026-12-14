@@ -58,13 +58,19 @@ The single-cycle CPU has CPI = 1 by design, but its clock has to be slow enough 
 
 ## Pipeline Diagram
 
-<!-- <img src="Diagrams/pipeline.png" alt="5-stage pipeline with forwarding and hazard unit" width="900"> -->
-> _Pipeline block diagram coming soon_
+<img src="Diagrams/pipeline.png" alt="5-stage pipeline: IF, ID, EX, MEM, WB with pipeline registers" width="900">
 
-## Control Unit Diagram
+The base 5-stage layout with its four pipeline registers. On top of this, the final design (D3) adds the forwarding unit, the load-use hazard unit, branch resolution in ID, and the branch predictor in IF.
 
-<!-- <img src="Diagrams/control.png" alt="Control unit" width="700"> -->
-> _Control unit diagram coming soon_
+<sub>Figure: ResearchGate.</sub>
+
+## Single-Cycle Datapath and Control
+
+<img src="Diagrams/control.png" alt="Single-cycle LEGv8 datapath with control unit" width="800">
+
+The single-cycle CPU the pipeline is built from. The blue lines are the control signals from [`SingleCycleControl.v`](Control_SingleCycle/SingleCycleControl.v). In this design `SignOp` is 3 bits wide (not 2) to fit the MOVZ and shift-amount types, and `ALUOp` is 4 bits.
+
+<sub>Figure: ECEN 350, Texas A&M (based on Patterson & Hennessy, *Computer Organization and Design: ARM Edition*).</sub>
 
 ---
 
