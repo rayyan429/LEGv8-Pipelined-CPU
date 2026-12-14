@@ -31,6 +31,29 @@ The single-cycle CPU has CPI = 1 by design, but its clock has to be slow enough 
 - **2-bit branch predictor:** 64-entry branch history table, with the branch target calculated in IF
 - **Added instructions:** `MUL`, `LSL`, `LSR`, `CBNZ` (on top of `LDUR`, `STUR`, `ADD`, `SUB`, `AND`, `ORR`, `ADDI`, `SUBI`, `MOVZ`, `B`, `CBZ`)
 
+### New instructions (single-cycle CPU)
+- **MUL:** ALU op `0100` and a new control row
+- **LSL / LSR:** ALU ops `0110` / `0111`, plus a new `SHAMTtype` in the sign extender for the 6-bit shift amount
+- **CBNZ:** a `BranchNotZero` signal (instruction bit 24) and an XOR in `NextPClogic.v` that flips the zero test
+- **Control unit:** new opcode rows, renumbered ALU codes, and `MOVZ`/`CBZ` moved to PassB (`0101`)
+
+### Pipeline
+- Control signals travel with each instruction and are dropped once their stage has used them
+- The register file is written from WB, with a write-through bypass in ID
+- Reset fills the pipeline with bubbles (NOP = `ADD XZR, XZR, XZR`)
+- Each instruction's PC and instruction word travel down the pipeline for logging
+
+### Hazard handling
+- **Forwarding:** EX/MEM → EX and MEM/WB → EX, for both ALU inputs and the store data
+- **Load-use stall:** freezes the PC and IF/ID and inserts a bubble into ID/EX
+- **Precise hazard check:** only compares registers an instruction actually reads (`ID_readsA` / `ID_readsB`). This fixed a deadlock caused by don't-care `x` fields.
+
+### Branch handling
+- **D1:** branch decided in MEM, 3 wrong-path instructions flushed
+- **D3:** target adder and zero test moved up to ID, so only 1 instruction is flushed
+- EX/MEM → ID forwarding for `CBZ`/`CBNZ`, plus a branch-operand stall when the value isn't ready yet
+- 2-bit predictor: predicts in IF, corrected in ID. The branch type and target are worked out in IF, so a correctly guessed branch costs 0 cycles.
+
 ---
 
 ## Pipeline Diagram
@@ -49,8 +72,31 @@ The single-cycle CPU has CPI = 1 by design, but its clock has to be slow enough 
 
 - **Golden model:** [`legv8_iss.py`](Python_Verification/legv8_iss.py) is an instruction-set simulator written straight from the ISA, not from the Verilog.
 - **Line-by-line check:** [`verify.py`](Python_Verification/verify.py) runs each program on the Verilog CPU and on the simulator, then compares every register and memory write. **11/11 programs** match on every version.
-- **Unit testbenches** for each module (ALU, control, NextPC, register file, sign extender).
-- **Bugs injected on purpose** to prove the tests catch them.
+- **Trace testbenches:** [`SingleCycleTrace_tb.v`](Control_SingleCycle/SingleCycleTrace_tb.v) and [`PipelinedTrace_tb.v`](Pipeline/PipelinedTrace_tb.v) print every register and memory write in program order, in the same format as the simulator. The pipelined one also counts stalls, branch stalls, branches, wrong guesses and flushes.
+- **Unit testbenches**, updated for the new instructions:
+  - `ALU_tb.v`: checks for MUL, LSL and LSR
+  - `SignExtender_tb.v`: 3-bit SignOp, MOVZ and shift-amount loops, and an error counter (it used to print "pass" no matter what)
+  - `SingleCycleControl_tb.v`: widened to 15 bits, with MOVZ/CBNZ/MUL/LSL/LSR checks (75 tests)
+  - `NextPClogic_tb.v`: all 16 input combinations, including `BranchNotZero`
+- **Mutation tests:** bugs planted on purpose to prove each testbench catches them.
+
+### Test programs
+
+| Program | Address | What it tests |
+|---|---|---|
+| 1 | `0x00–0x30` | LDUR, ORR, AND, CBZ, ADD, SUB, B, STUR |
+| 2 | `0x34–0x54` | MOVZ |
+| 3 | `0x58–0x60` | MUL |
+| 4 | `0x64–0x6C` | LSL / LSR |
+| 5 | `0x70–0x84` | CBNZ loop |
+| 6 | `0x88–0xB8` | Pipeline with no hazards (NOP-separated) |
+| 7 | `0xBC–0xD0` | Load-use stalls |
+| 8 | `0xD4–0x104` | Branch hazards: load → CBZ, ALU → CBNZ, forwarding into ID |
+| Bench A | `0x110–0x148` | Branch-heavy nested loops (~10k instructions, 34% branches) |
+| Bench B | `0x200–0x24C` | Load-heavy array sum (~10k instructions) |
+| Bench C | `0x2B0–0x31C` | Mixed dot product with MUL / LSR / ORR (~10k instructions) |
+
+Benchmarks are written in assembly in [`bench.py`](Python_Verification/bench.py), which has a small built-in assembler.
 
 ---
 
