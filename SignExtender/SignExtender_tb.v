@@ -22,8 +22,8 @@ module SignExtender_tb;
         sign = 3'b000; // I-type
         repeat (100) begin
             instruction = $random;
-            #10; 
             expected = instruction[21:10]; // 12-BIT SLICE gets zero extended automatically 
+            #10;
             if (out !== expected) begin
                 errors = errors + 1;
                 $display("Error: sign=%b instruction=%h out=%h expected=%h",
@@ -34,8 +34,8 @@ module SignExtender_tb;
         sign = 3'b001; // D-type
         repeat (100) begin
             instruction = $random;
-            #10;
             expected = $signed(instruction[20:12]);
+            #10;
             if (out !== expected) begin
                 errors = errors + 1;
                 $display("Error: sign=%b instruction=%h out=%h expected=%h",
@@ -46,9 +46,9 @@ module SignExtender_tb;
         sign = 3'b010; // CB-type
         repeat (100) begin
             instruction = $random;
-            #10;
             expected = $signed(instruction[23:5]);
             expected = expected * 4;
+            #10;
             if (out !== expected) begin
                 errors = errors + 1;
                 $display("Error: sign=%b instruction=%h out=%h expected=%h",
@@ -59,9 +59,9 @@ module SignExtender_tb;
         sign = 3'b011; // B-type
         repeat (100) begin
             instruction = $random;
-            #10;
             expected = $signed(instruction[25:0]);
             expected = expected * 4;
+            #10;
             if (out !== expected) begin
                 errors = errors + 1;
                 $display("Error: sign=%b instruction=%h out=%h expected=%h",
@@ -71,8 +71,8 @@ module SignExtender_tb;
         sign = 3'b100; // MOVZ: 16-bit immediate shifted left by hw*16
         repeat (100) begin
             instruction = $random;
-            #10;
             expected = {48'b0, instruction[20:5]} << (instruction[22:21] * 16);
+            #10;
             if (out !== expected) begin
                 errors = errors + 1;
                 $display("Error: sign=%b instruction=%h out=%h expected=%h",
@@ -83,8 +83,8 @@ module SignExtender_tb;
         sign = 3'b101; // shamt: 6-bit shift amount for LSL/LSR, zero-extended
         repeat (100) begin
             instruction = $random;
-            #10;
             expected = instruction[15:10];
+            #10;
             if (out !== expected) begin
                 errors = errors + 1;
                 $display("Error: sign=%b instruction=%h out=%h expected=%h",

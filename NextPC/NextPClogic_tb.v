@@ -40,13 +40,13 @@ module NextPClogic_tb;
             repeat (10) begin
                 CurrentPC    = {$random, $random};
                 SignExtImm64 = {$random, $random};
-                #10;                                   // let the logic settle
-
-      
+                // expected NextPC, worked out BEFORE the wait so it lines up with NextPC in the waveform
                 if (Uncondbranch)                  expNextPC = CurrentPC + SignExtImm64;  // B: always taken
                 else if (Branch && !BranchNotZero && ALUZero)  expNextPC = CurrentPC + SignExtImm64;  // CBZ taken (value is 0)
                 else if (Branch &&  BranchNotZero && !ALUZero) expNextPC = CurrentPC + SignExtImm64;  // CBNZ taken (value is not 0)
                 else                               expNextPC = CurrentPC + 64'd4;         // next instruction
+
+                #10;                                   // let the logic settle
 
                 if (NextPC !== expNextPC) begin
                     errors = errors + 1;
