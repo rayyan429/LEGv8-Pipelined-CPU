@@ -8,5 +8,12 @@
 | `branch_prediction.png` | Program 5 (CBNZ loop), 0x70–0x84, on D3 | The predictor learns the loop: first iteration wrong, then right |
 
 ## unit/
-Waveforms from the unit testbenches: ALU, control, NextPC, register file, sign extender.
-The raw `.vcd` dumps are in each module's folder and open in GTKWave.
+| File | Testbench |
+|---|---|
+| `alu.png` | ALU_tb.v |
+| `control.png` | SingleCycleControl_tb.v |
+| `nextpc.png` | NextPClogic_tb.v |
+| `registerfile.png` | RegisterFile_tb.v |
+| `signext.png` | SignExtender_tb.v |
+
+Make any of them with `python3 waves.py <name>` from `Python_Verification/` (see the main README, How to Run, step 5).
