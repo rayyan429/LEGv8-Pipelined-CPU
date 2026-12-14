@@ -13,7 +13,7 @@
 # clock has to be slow enough for a whole instruction; the pipeline's only needs one stage.
 #
 # Run verify.py first: speed numbers only mean something if every version is correct.
-# Writes results.md (tables).
+# Writes results.md (tables) plus results_cpi.png and results_breakdown.png (if matplotlib is installed).
 
 import re
 import subprocess
@@ -436,6 +436,69 @@ def main():
                   f"{r['branch_lost']} | {r['redirects']} | {r['accuracy']:.1f}% | {s['cycles'] / r['cycles']:.2f}x |\n")
             w("\n")
 
+    # ---- charts (optional: needs matplotlib) ----
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        print("matplotlib not installed: skipped the charts")
+        print("Wrote results.md")
+        return
+
+    ink, muted, grid = "#191919", "#666666", "#eeeeee"
+
+    def style(ax, title, ylabel):
+        ax.set_title(title, fontsize=11, color=ink, loc="left")
+        ax.set_ylabel(ylabel, fontsize=9, color=ink)
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.spines[["left", "bottom"]].set_color("#bbbbbb")
+        ax.tick_params(colors=muted)
+        ax.yaxis.grid(True, color=grid)
+        ax.set_axisbelow(True)
+
+    # chart 1: CPI per benchmark per version
+    shades = ["#84b9f3", "#2370cd", "#0e3d7e"]          # one blue, light -> dark = older -> newer
+    benches = [b[0].split(" (")[0] + "\n(" + b[0].split(" (")[1] for b in BENCHMARKS]
+    fig, ax = plt.subplots(figsize=(9, 4.4), dpi=150)
+    wdt = 0.26
+    for i, v in enumerate(vnames):
+        vals = [r["cpi"] for r in rows if r["version"] == v]
+        xs = [j + (i - (len(vnames) - 1) / 2) * wdt for j in range(len(BENCHMARKS))]
+        ax.bar(xs, vals, wdt - 0.03, color=shades[i], label=v.split("  ")[0] + ": " + v.split("  ")[1].strip())
+        for x, val in zip(xs, vals):
+            ax.text(x, val + 0.03, f"{val:.2f}", ha="center", va="bottom", fontsize=7, color=ink)
+    ax.axhline(1.0, color=muted, lw=1, ls="--", label="ideal pipeline (CPI = 1)")
+    ax.set_xticks(range(len(BENCHMARKS)), benches, fontsize=8, color=ink)
+    style(ax, "LEGv8 5-stage pipeline: CPI by design version", "Cycles per instruction (lower is better)")
+    ax.legend(frameon=False, fontsize=8, ncol=2, loc="upper right")
+    ax.set_ylim(0, max(r["cpi"] for r in rows) * 1.2)
+    fig.tight_layout()
+    fig.savefig(ROOT / "results_cpi.png")
+    plt.close(fig)
+
+    # chart 2: CPI breakdown (where the cycles go), all benchmarks
+    parts = [("Base (1 per instruction)", lambda t: 1.0, "#c9c9c9"),
+             ("Data-hazard stalls", lambda t: t["data_stalls"] / t["instructions"], "#2370cd"),
+             ("Branch penalty", lambda t: t["branch_lost"] / t["instructions"], "#e8833a"),
+             ("Pipeline fill", lambda t: t["fill"] / t["instructions"], "#8a8a8a")]
+    fig, ax = plt.subplots(figsize=(7, 4.2), dpi=150)
+    labels = [short[v] for v in vnames]
+    bottom = [0.0] * len(vnames)
+    for name, fn, color in parts:
+        vals = [fn(tot[v]) for v in vnames]
+        ax.bar(labels, vals, 0.55, bottom=bottom, color=color, label=name)
+        bottom = [b + v for b, v in zip(bottom, vals)]
+    for x, v in enumerate(vnames):
+        ax.text(x, bottom[x] + 0.03, f"CPI {tot[v]['cpi']:.2f}", ha="center", va="bottom", fontsize=8, color=ink)
+    style(ax, "Where the cycles go (all benchmarks)", "Cycles per instruction")
+    ax.legend(frameon=False, fontsize=8, loc="upper right")
+    ax.set_ylim(0, max(bottom) * 1.15)
+    fig.tight_layout()
+    fig.savefig(ROOT / "results_breakdown.png")
+    plt.close(fig)
+
+    print("Wrote results_cpi.png, results_breakdown.png")
     print("Wrote results.md")
 
 
