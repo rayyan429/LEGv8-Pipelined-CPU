@@ -180,13 +180,7 @@ The predictor learns the loop. Watch `ID_redirect` fire on the first iteration (
 
 ### Unit testbenches
 
-| Unit | What it shows |
-|---|---|
-| ALU | Every operation (AND, ORR, ADD, SUB, MUL, PassB, LSL, LSR); `BusW` matches the expected `expW` |
-| Control | Each opcode and the control signals it sets |
-| NextPC | PC + 4 vs. branch target for CBZ, CBNZ and B |
-| Register file | Writes on the clock edge, reads right away, X31 always reads 0 |
-| Sign extender | I, D, CB, B, MOVZ and shift-amount immediates |
+One building block at a time, from its own testbench.
 
 #### ALU
 
@@ -222,10 +216,6 @@ The predictor learns the loop. Watch `ID_redirect` fire on the first iteration (
 - **`Reg2Loc = x` (red):** a don't-care. LDUR never reads a second register, so the control table leaves it unset.
 
 The testbench goes on to check every opcode the same way (75 tests), including the added MUL, LSL, LSR and CBNZ.
-
-#### Sign extender
-
-> _Waveform coming soon_
 
 To make any of these yourself, see [How to Run, step 5](#5-make-the-waveforms).
 

@@ -14,6 +14,5 @@
 | `control.png` | SingleCycleControl_tb.v |
 | `nextpc.png` | NextPClogic_tb.v |
 | `registerfile.png` | RegisterFile_tb.v |
-| `signext.png` | SignExtender_tb.v |
 
 Make any of them with `python3 waves.py <name>` from `Python_Verification/` (see the main README, How to Run, step 5).
