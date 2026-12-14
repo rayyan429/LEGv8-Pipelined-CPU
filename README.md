@@ -211,9 +211,21 @@ The predictor learns the loop. Watch `ID_redirect` fire on the first iteration (
 - **At 156 ns:** both read ports switch to X7 (`RA = 00111`, `RB = 7`).
 - **At 159 ns:** `BusA` and `BusB` change to exactly the value written. The 3 ns gap is the output delay in `RegisterFile.v`. Writes happen only on the clock edge, and reads are available straight away.
 
-#### Control unit and sign extender
+#### Control unit
 
-> _Waveforms coming soon_
+<img src="Waveforms/unit/control.png" alt="Control unit waveform">
+
+**What you're seeing:** the control signals for `LDUR` (opcode `11111000010`), the first instruction the testbench checks.
+- **`MemRead = 1` and `MemtoReg = 1`:** read data memory and write that value (not the ALU result) to a register (`RegWrite = 1`).
+- **`ALUSrc = 1`, `ALUOp = 0010` (ADD), `SignOp = 001` (D-type):** the ALU adds the base register to the sign-extended 9-bit offset to get the address.
+- **`MemWrite`, `Branch` and `Uncondbranch` are 0:** a load doesn't store or branch.
+- **`Reg2Loc = x` (red):** a don't-care. LDUR never reads a second register, so the control table leaves it unset.
+
+The testbench goes on to check every opcode the same way (75 tests), including the added MUL, LSL, LSR and CBNZ.
+
+#### Sign extender
+
+> _Waveform coming soon_
 
 To make any of these yourself, see [How to Run, step 5](#5-make-the-waveforms).
 
