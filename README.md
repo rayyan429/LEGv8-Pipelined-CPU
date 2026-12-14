@@ -183,7 +183,7 @@ All three are in [`Pipeline/`](Pipeline/). `PipelinedProc.v` is the final design
 
 ## How to Run
 
-Tested on a Raspberry Pi (Raspberry Pi OS) with Icarus Verilog 12 and Python 3. Any Linux or macOS machine works the same way.
+Tested on a Raspberry Pi 500 (Raspberry Pi OS) with Icarus Verilog 12 and Python 3. Any Linux or macOS machine works the same way.
 
 ### 1. Install and clone
 
