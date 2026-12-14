@@ -29,9 +29,9 @@ module ALU_tb;
             BusA    = a;
             BusB    = b;
             ALUCtrl = ctrl;
-            #10;           	// ALU uses new inputs, doesm'trespondin the same instance as when we change inputs              
 
             // expected BusW, using the code-to-operation table from the prelab
+            // (worked out BEFORE the wait, so expW lines up with BusW in the waveform)
             case (ctrl)
                 4'b0000: expW = a & b;             // AND
                 4'b0001: expW = a | b;             // OR
@@ -46,6 +46,8 @@ module ALU_tb;
 
             // expected Zero, from the expected result (not from the ALU's BusW)
             expZero = (expW == 64'b0);
+
+            #10;           	// ALU uses new inputs, doesn't respond in the same instant as when we change inputs
 
             // compare both outputs; !== also catches x values
             if (BusW !== expW || Zero !== expZero) begin		// BusW is in the ALU module itself 
