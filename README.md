@@ -184,22 +184,96 @@ All three are in [`Pipeline/`](Pipeline/). `PipelinedProc.v` is the final design
 
 ## How to Run
 
-**You need:** [Icarus Verilog](https://steveicarus.github.io/iverilog/) (`iverilog`, `vvp`) and Python 3, plus `matplotlib` for the charts.
+Tested on a Raspberry Pi (Raspberry Pi OS) with Icarus Verilog 12 and Python 3. Any Linux or macOS machine works the same way.
+
+### 1. Install and clone
+
+```bash
+sudo apt install iverilog python3 python3-matplotlib   # macOS: brew install icarus-verilog
+git clone https://github.com/rayyan429/LEGv8-Pipelined-CPU.git
+cd LEGv8-Pipelined-CPU/Python_Verification
+```
+
+`matplotlib` is only needed for the charts. Without it, `bench.py` still writes `results.md`.
+
+### 2. Check every CPU against the golden model
+
+```bash
+python3 verify.py                                # single-cycle CPU
+python3 verify.py pipe PipelinedProc_before.v    # pipeline, no forwarding
+python3 verify.py pipe PipelinedProc_D1.v        # + forwarding
+python3 verify.py pipe PipelinedProc_D3.v        # final design (same as PipelinedProc.v)
+```
+
+Each one runs all 12 programs on the Verilog CPU and on the Python simulator, then compares every register and memory write. Expected output:
+
+```
+Checking PipelinedProc_D3.v
+PASS! Program 1 (LDUR/ORR/AND/CBZ/ADD/SUB/B/STUR)
+PASS! Program 2 (MOVZ)
+...
+PASS! Bench D (load-use, linked list)
+12 / 12 programs match
+```
+
+A `FAIL!` line means the hardware and the golden model disagreed somewhere in that program.
+
+### 3. Run the benchmarks
+
+```bash
+python3 bench.py
+```
+
+This runs Bench A–D on all three pipeline versions and prints the cycles, CPI, stalls, branch penalty and prediction accuracy for each. Expected output (first benchmark):
+
+```
+Bench A (branch-heavy loops): 10036 instructions, 3400 branches, 0 loads, 0 load-use pairs
+  Before  no forwarding        cycles= 26187  CPI=2.609  data stalls= 7480  branch cycles lost= 8667  accuracy=15.0%
+  D1  forwarding, branch@MEM   cycles= 18707  CPI=1.864  data stalls=    0  branch cycles lost= 8667  accuracy=15.0%
+  D3  branch@ID + predictor    cycles= 14123  CPI=1.407  data stalls=    0  branch cycles lost= 4083  accuracy=79.9%
+...
+Wrote results_cpi.png, results_breakdown.png
+Wrote results.md
+```
+
+The results files go in the repo's top folder. The simulations are deterministic, so you should get exactly the numbers in [`results.md`](results.md).
+
+### 4. Unit testbenches
+
+Run from the repo's top folder. Each one prints its pass/fail results and writes a `.vcd` waveform you can open in [GTKWave](https://gtkwave.sourceforge.net/) (`gtkwave ALU.vcd`).
+
+```bash
+cd LEGv8-Pipelined-CPU
+
+# ALU
+iverilog -o alu_tb ALU/ALU.v ALU/ALU_tb.v && vvp alu_tb
+
+# Control unit
+iverilog -o control_tb Control_SingleCycle/SingleCycleControl.v Control_SingleCycle/SingleCycleControl_tb.v && vvp control_tb
+
+# NextPC logic
+iverilog -o nextpc_tb NextPC/NextPClogic.v NextPC/NextPClogic_tb.v && vvp nextpc_tb
+
+# Register file
+iverilog -o regfile_tb RegisterFile/RegisterFile.v RegisterFile/RegisterFile_tb.v && vvp regfile_tb
+
+# Sign extender
+iverilog -o signext_tb SignExtender/SignExtender.v SignExtender/SignExtender_tb.v && vvp signext_tb
+
+# Whole single-cycle CPU on the test programs
+iverilog -o singlecycle_tb Control_SingleCycle/SingleCycleProcTest.v Control_SingleCycle/SingleCycleProc.v \
+  Control_SingleCycle/SingleCycleControl.v ALU/ALU.v SignExtender/SignExtender.v RegisterFile/RegisterFile.v \
+  NextPC/NextPClogic.v Memory/InstructionMemory.v Memory/DataMemory.v && vvp singlecycle_tb
+```
+
+### 5. Run one program on its own
 
 ```bash
 cd Python_Verification
-python3 verify.py                          # single-cycle CPU vs. golden model
-python3 verify.py pipe                     # pipelined CPU vs. golden model
-python3 verify.py pipe PipelinedProc_D1.v  # check one saved version
-python3 bench.py                           # benchmark all versions -> results.md + charts
+python3 legv8_iss.py --start 0x70 --stop 0x84 --verbose   # golden model, Program 5 (CBNZ loop)
 ```
 
-Unit testbenches, for example the ALU:
-
-```bash
-cd ALU
-iverilog -o ALU ALU.v ALU_tb.v && vvp ALU   # writes ALU.vcd, open it in GTKWave
-```
+`--verbose` prints every instruction with its disassembly next to the register or memory write it makes.
 
 ---
 

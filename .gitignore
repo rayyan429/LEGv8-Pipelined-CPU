@@ -12,3 +12,7 @@ bench_sim
 # Python
 __pycache__/
 *.pyc
+
+# Unit testbench builds and waveforms made in the top folder (see README "How to Run")
+/*_tb
+/*.vcd

@@ -201,10 +201,13 @@ def main():
     p = argparse.ArgumentParser(description="LEGv8 instruction-set simulator")
     p.add_argument("--start", type=lambda s: int(s, 0), required=True)
     p.add_argument("--stop", type=lambda s: int(s, 0), required=True)
-    p.add_argument("--imem", default="InstructionMemory.v")
-    p.add_argument("--dmem", default="DataMemory.v")
+    p.add_argument("--imem", default=None, help="default: Memory/InstructionMemory.v")
+    p.add_argument("--dmem", default=None, help="default: Memory/DataMemory.v")
     p.add_argument("--verbose", action="store_true", help="show every instruction with disassembly")
     args = p.parse_args()
+    from paths import src                      # finds the files in the repo's Memory/ folder
+    args.imem = args.imem or src("InstructionMemory.v")
+    args.dmem = args.dmem or src("DataMemory.v")
 
     cpu = LEGv8(load_instructions(args.imem), load_data(args.dmem))
     for pc, asm, commit in cpu.run(args.start, args.stop):
