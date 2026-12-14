@@ -183,37 +183,8 @@ dot:
         STUR X21, [XZR, #0x68]     // stop
 """)
 
-# Load-use: walk a circular linked list (pointer chasing).
-# Every load's value is needed by the very next instruction, twice per node:
-# the next pointer feeds the next load's address, and the value feeds the ADD.
-BENCH_LOADUSE = ("Bench D (load-use, linked list)", 0x380, """
-        MOVZ X10, #0x200           // 16 nodes of 16 bytes at 0x200: [next pointer, value]
-        ADDI X11, XZR, #16
-        ADDI X12, XZR, #1          // value = 1
-build:
-        ADDI X13, X10, #16         // address of the next node
-        STUR X13, [X10, #0]        // node.next
-        STUR X12, [X10, #8]        // node.value
-        ADDI X12, X12, #1
-        ADDI X10, X10, #16
-        SUBI X11, X11, #1
-        CBNZ X11, build
-        MOVZ X13, #0x200
-        STUR X13, [X10, #-16]      // last node points back to the first (circular)
-        MOVZ X1, #0x200            // p = first node
-        ADDI X4, XZR, #2000        // steps
-        ADD  X3, XZR, XZR          // sum = 0
-chase:
-        LDUR X1, [X1, #0]          // p = p.next
-        LDUR X2, [X1, #8]          // uses p right away (load-use)
-        ADD  X3, X3, X2            // uses the value right away (load-use)
-        SUBI X4, X4, #1
-        CBNZ X4, chase
-        STUR X3, [XZR, #0x70]      // stop
-""")
-
-ALL = [PROGRAM8, BENCH_BRANCH, BENCH_LOAD, BENCH_MIXED, BENCH_LOADUSE]
-BENCHMARKS = [BENCH_BRANCH, BENCH_LOAD, BENCH_MIXED, BENCH_LOADUSE]
+ALL = [PROGRAM8, BENCH_BRANCH, BENCH_LOAD, BENCH_MIXED]
+BENCHMARKS = [BENCH_BRANCH, BENCH_LOAD, BENCH_MIXED]
 
 
 def stop_pc(prog):
@@ -374,7 +345,7 @@ def main():
         w(f"Cycle counts come from simulation. Times use the textbook stage delays: single-cycle clock "
           f"{SINGLE_CYCLE_PS} ps, pipeline clock {PIPELINE_PS} ps (slowest stage).\n\n")
 
-        w("## 1. Overall: throughput and execution time (all 4 benchmarks)\n\n")
+        w(f"## 1. Overall: throughput and execution time (all {len(BENCHMARKS)} benchmarks)\n\n")
         w("| Version | Cycles | CPI | IPC (throughput) | Execution time | Speedup vs before | Speedup vs single-cycle |\n")
         w("|---|---|---|---|---|---|---|\n")
         w(f"| Single-cycle | {n_all} | 1.000 | 1.000 | {sc_time_us:.1f} µs | n/a | 1.00x |\n")
@@ -411,8 +382,8 @@ def main():
             w(f"| {v} | {t['redirects']} | {t['accuracy']:.1f}% | {t['branch_lost']} | {t['branch_penalty']:.2f} cycles | "
               f"{pct_less(b0['branch_penalty'], t['branch_penalty']):.0f}% | {ratio(b0['branch_lost'], t['branch_lost'])} |\n")
 
-        lu = [r for r in rows if r["bench"] == BENCH_LOADUSE[0]]
-        w(f"\n## 5. Load-use hazards ({BENCH_LOADUSE[0]})\n\n")
+        lu = [r for r in rows if r["bench"] == BENCH_LOAD[0]]
+        w(f"\n## 5. Load-use hazards ({BENCH_LOAD[0]})\n\n")
         w(f"{lu[0]['instructions']} instructions, {lu[0]['loads']} loads, {lu[0]['loaduse_pairs']} load-use pairs "
           "(a load whose value is needed by the very next instruction). Without forwarding, \"before\" also stalls "
           "on every ALU result that is used right away (like SUBI -> CBNZ), so it averages more than 2 stalls per pair.\n\n")

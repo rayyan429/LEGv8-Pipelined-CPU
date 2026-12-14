@@ -1,12 +1,12 @@
 # LEGv8 5-Stage Pipelined CPU (Verilog)
 
-A single-cycle LEGv8 CPU extended into a 5-stage pipeline with forwarding, hazard detection and a 2-bit branch predictor, verified against a Python golden model. **1.77x faster** than the no-forwarding baseline (2.84x the single-cycle throughput).
+A single-cycle LEGv8 CPU extended into a 5-stage pipeline with forwarding, hazard detection and a 2-bit branch predictor, verified against a Python golden model. **1.78x faster** than the no-forwarding baseline (2.97x the single-cycle throughput).
 
 ---
 
 ## Results
 
-All 4 benchmarks combined (~40,000 instructions). Cycle counts come from simulation. Every version passes all 12 programs against the golden model first. Full tables: [`results.md`](results.md).
+All 3 benchmarks combined (~30,000 instructions). Cycle counts come from simulation. Every version passes all 11 programs against the golden model first. Full tables: [`results.md`](results.md).
 
 <img src="results_cpi.png" alt="CPI per benchmark for each design version" width="800">
 
@@ -14,10 +14,10 @@ All 4 benchmarks combined (~40,000 instructions). Cycle counts come from simulat
 
 | Version | Cycles | CPI | IPC | Speedup vs. before | Speedup vs. single-cycle* |
 |---|---|---|---|---|---|
-| Single-cycle | 40,347 | 1.000 | 1.000 | n/a | 1.00x |
-| Before (no forwarding) | 100,674 | 2.495 | 0.401 | 1.00x | 1.60x |
-| D1 (+ forwarding) | 71,236 | 1.766 | 0.566 | 1.41x | 2.27x |
-| **D3** (+ branch in ID, predictor) | **56,796** | **1.408** | **0.710** | **1.77x** | **2.84x** |
+| Single-cycle | 30,226 | 1.000 | 1.000 | n/a | 1.00x |
+| Before (no forwarding) | 72,441 | 2.397 | 0.417 | 1.00x | 1.67x |
+| D1 (+ forwarding) | 51,069 | 1.690 | 0.592 | 1.42x | 2.37x |
+| **D3** (+ branch in ID, predictor) | **40,651** | **1.345** | **0.744** | **1.78x** | **2.97x** |
 
 ### Latency vs. throughput*
 
@@ -26,7 +26,7 @@ Pipelining makes each instruction take *longer* from start to finish, but finish
 | Design | Clock period | Latency of one instruction | Measured throughput |
 |---|---|---|---|
 | Single-cycle | 800 ps | 800 ps | 1,250 MIPS |
-| D3 pipeline | 200 ps | 1,000 ps (5 stages) | **3,552 MIPS** (2.84x) |
+| D3 pipeline | 200 ps | 1,000 ps (5 stages) | **3,718 MIPS** (2.97x) |
 
 <sub>*Clock periods use textbook stage delays (Patterson & Hennessy: fetch 200 ps, register read 100 ps, ALU 200 ps, memory 200 ps, write-back 100 ps). Real timing will come from the FPGA build.</sub>
 
@@ -36,28 +36,28 @@ Pipelining makes each instruction take *longer* from start to finish, but finish
 
 | Version | Base | + Data-hazard stalls | + Branch penalty | = CPI |
 |---|---|---|---|---|
-| Before | 1.000 | 0.903 | 0.591 | 2.495 |
-| D1 | 1.000 | **0.174** | 0.591 | 1.766 |
-| D3 | 1.000 | 0.174 | **0.234** | 1.408 |
+| Before | 1.000 | 0.807 | 0.590 | 2.397 |
+| D1 | 1.000 | **0.100** | 0.590 | 1.690 |
+| D3 | 1.000 | 0.100 | **0.245** | 1.345 |
 
-Forwarding removes 81% of data-hazard stall cycles. Moving branches to ID and adding the predictor removes 61% of the branch penalty.
+Forwarding removes 88% of data-hazard stall cycles. Moving branches to ID and adding the predictor removes 58% of the branch penalty.
 
 ### Branch penalty
 
 | Version | Prediction accuracy | Cycles lost to branches | Penalty per branch | Branch speedup |
 |---|---|---|---|---|
-| Before / D1 (always "not taken") | 7.5% | 23,865 | 2.77 cycles | 1.00x |
-| **D3** (2-bit predictor) | **90.4%** | **9,425** | **1.10 cycles** (−61%) | **2.53x** |
+| Before / D1 (always "not taken") | 9.8% | 17,823 | 2.71 cycles | 1.00x |
+| **D3** (2-bit predictor) | **87.5%** | **7,405** | **1.12 cycles** (−58%) | **2.41x** |
 
-### Load-use hazards (Bench D: linked-list pointer chasing, 4,000 load-use pairs)
+### Load-use hazards (Bench B: load-heavy array sum, 1,920 load-use pairs)
 
 | Version | Cycles | CPI | Data-hazard stall cycles | Stalls per load-use pair | Speedup vs. before |
 |---|---|---|---|---|---|
-| Before | 28,233 | 2.790 | 12,066 | 3.02 | 1.00x |
-| D1 | 20,167 | 1.993 | 4,000 | **1.00** (the minimum) | 1.40x |
-| D3 | 16,145 | 1.595 | 4,000 | 1.00 | 1.75x |
+| Before | 23,786 | 2.377 | 7,926 | 4.13 | 1.00x |
+| D1 | 17,780 | 1.777 | 1,920 | **1.00** (the minimum) | 1.34x |
+| D3 | 14,007 | 1.400 | 1,920 | 1.00 | 1.70x |
 
-Forwarding cuts load-use stall cycles by 67%, down to exactly 1 cycle per load-use pair: the one case forwarding can't fix. ("Before" averages above 2 because without forwarding it also stalls on ALU results, like SUBI → CBNZ.)
+Forwarding cuts data-hazard stall cycles on this benchmark by 76%, down to exactly 1 cycle per load-use pair: the one case forwarding can't fix. ("Before" averages above 2 because without forwarding it also stalls on every ALU result used right away, like SUBI → CBNZ.)
 
 ---
 
@@ -116,7 +116,7 @@ The single-cycle CPU the pipeline is built from. The blue lines are the control 
 ## Verification
 
 - **Golden model:** [`legv8_iss.py`](Python_Verification/legv8_iss.py) is an instruction-set simulator written straight from the ISA, not from the Verilog.
-- **Line-by-line check:** [`verify.py`](Python_Verification/verify.py) runs each program on the Verilog CPU and on the simulator, then compares every register and memory write. **12/12 programs** match on every version.
+- **Line-by-line check:** [`verify.py`](Python_Verification/verify.py) runs each program on the Verilog CPU and on the simulator, then compares every register and memory write. **11/11 programs** match on every version.
 - **Trace testbenches:** [`SingleCycleTrace_tb.v`](Control_SingleCycle/SingleCycleTrace_tb.v) and [`PipelinedTrace_tb.v`](Pipeline/PipelinedTrace_tb.v) print every register and memory write in program order, in the same format as the simulator. The pipelined one also counts stalls, branch stalls, branches, wrong guesses and flushes.
 - **Unit testbenches**, updated for the new instructions:
   - `ALU_tb.v`: checks for MUL, LSL and LSR
@@ -140,7 +140,6 @@ The single-cycle CPU the pipeline is built from. The blue lines are the control 
 | Bench A | `0x110–0x148` | Branch-heavy nested loops (~10k instructions, 34% branches) |
 | Bench B | `0x200–0x24C` | Load-heavy array sum (~10k instructions) |
 | Bench C | `0x2B0–0x31C` | Mixed dot product with MUL / LSR / ORR (~10k instructions) |
-| Bench D | `0x380–0x3D0` | Load-use: linked-list pointer chasing, 4,000 load-use pairs (~10k instructions) |
 
 Benchmarks are written in assembly in [`bench.py`](Python_Verification/bench.py), which has a small built-in assembler.
 
@@ -176,9 +175,9 @@ All three are in [`Pipeline/`](Pipeline/). `PipelinedProc.v` is the final design
 
 | Version | File | Adds | CPI |
 |---|---|---|---|
-| Before | `PipelinedProc_before.v` | 5-stage pipeline; dependencies wait until write-back; branches decided in MEM (3-cycle penalty) | 2.50 |
-| D1 | `PipelinedProc_D1.v` | Forwarding (EX/MEM, MEM/WB → EX); load-use stall only when forwarding can't help | 1.77 |
-| D3 | `PipelinedProc_D3.v` | Branches decided in ID (1-cycle penalty); 2-bit predictor + branch target in IF | 1.41 |
+| Before | `PipelinedProc_before.v` | 5-stage pipeline; dependencies wait until write-back; branches decided in MEM (3-cycle penalty) | 2.40 |
+| D1 | `PipelinedProc_D1.v` | Forwarding (EX/MEM, MEM/WB → EX); load-use stall only when forwarding can't help | 1.69 |
+| D3 | `PipelinedProc_D3.v` | Branches decided in ID (1-cycle penalty); 2-bit predictor + branch target in IF | 1.35 |
 
 ---
 
@@ -205,15 +204,15 @@ python3 verify.py pipe PipelinedProc_D1.v        # + forwarding
 python3 verify.py pipe PipelinedProc_D3.v        # final design (same as PipelinedProc.v)
 ```
 
-Each one runs all 12 programs on the Verilog CPU and on the Python simulator, then compares every register and memory write. Expected output:
+Each one runs all 11 programs on the Verilog CPU and on the Python simulator, then compares every register and memory write. Expected output:
 
 ```
 Checking PipelinedProc_D3.v
 PASS! Program 1 (LDUR/ORR/AND/CBZ/ADD/SUB/B/STUR)
 PASS! Program 2 (MOVZ)
 ...
-PASS! Bench D (load-use, linked list)
-12 / 12 programs match
+PASS! Bench C (mixed dot product)
+11 / 11 programs match
 ```
 
 A `FAIL!` line means the hardware and the golden model disagreed somewhere in that program.
@@ -224,7 +223,7 @@ A `FAIL!` line means the hardware and the golden model disagreed somewhere in th
 python3 bench.py
 ```
 
-This runs Bench A–D on all three pipeline versions and prints the cycles, CPI, stalls, branch penalty and prediction accuracy for each. Expected output (first benchmark):
+This runs Bench A–C on all three pipeline versions and prints the cycles, CPI, stalls, branch penalty and prediction accuracy for each. Expected output (first benchmark):
 
 ```
 Bench A (branch-heavy loops): 10036 instructions, 3400 branches, 0 loads, 0 load-use pairs

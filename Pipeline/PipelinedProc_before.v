@@ -7,7 +7,7 @@
 //   - Branches decided in MEM, always guess "not taken" (PC+4).
 //     A taken branch flushes the 3 wrong instructions behind it -> 3 wasted cycles.
 // Only difference from D1: no forwarding. Used to measure what forwarding buys.
-// Benchmark CPI (all 4 benchmarks): 2.50
+// Benchmark CPI (all 3 benchmarks): 2.40
 // ============================================================
 
 // Without pipelining a good amount of our hardware remains idle during a clock cycle 
