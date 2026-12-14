@@ -152,10 +152,19 @@ A result goes straight to the next instruction without waiting. When the MUL rea
 
 <img src="Waveforms/pipeline/forwarding.png" alt="Forwarding waveform">
 
+**What you're seeing:** `MOVZ X9, #6` and `MOVZ X10, #7` go through the pipeline back to back, with `MUL X11, X9, X10` (`9B0A7D2B`) right behind them. At ~550 ns the MUL is in EX, but neither value has been written to the register file yet. The forwarding unit sets `ForwardB = 10` to take X10 = 7 from EX/MEM, and `ForwardA = 01` to take X9 = 6 from MEM/WB. `EX_fwdA`/`EX_fwdB` show 6 and 7, and `EX_aluout` gives `0x2A` (42) that same cycle. A new instruction enters every cycle, so there's no stall. (The red `x` values belong to MOVZ/LSL, which don't read those registers, so the ALU ignores them.)
+
 ### 2. Load-use stall: Program 7, `0xBC–0xD0`
 The CPU waits exactly 1 cycle and inserts a bubble. Each time a load (`IDEX_MemRead = 1`) is followed by an instruction that needs its value, `stall` goes high for one cycle: `currentpc` and `IFID_instruction` hold still, and `IDEX_instruction` becomes a NOP (`8B1F03FF`). The waiting instruction then gets the loaded value forwarded from MEM/WB (`ForwardA = 01`).
 
 <img src="Waveforms/pipeline/load_use_stall.png" alt="Load-use stall waveform">
+
+**What you're seeing:** three loads, each used by the very next instruction:
+1. **~300 ns:** `LDUR X1` (`F84003E1`) is in EX and `ADD X2, X1, X1` (`8B010022`) is waiting in ID. `stall` goes high for one cycle and `currentpc` holds at `0xC4`. A NOP (`8B1F03FF`) goes into EX in place of the ADD. Next cycle the ADD moves on and gets X1 through `ForwardA = 01`.
+2. **~660 ns:** the same thing for `LDUR X3` → `STUR X3` (`F80383E3`): one stall, one bubble.
+3. **~1020 ns:** the same for `LDUR X4` → `SUB X5, X4, X2` (`CB020085`), and the SUB gets X4 through `ForwardA = 01`.
+
+Each stall lasts exactly 1 cycle, the minimum, because a loaded value only exists after MEM.
 
 ### 3. Branch prediction: Program 5 (CBNZ loop), `0x70–0x84`, on D3
 The predictor learns the loop. Watch `ID_redirect` fire on the first iteration (wrong guess), then stay low once the `bht` counter for the CBNZ moves to "taken" and `IF_predtaken` matches `ID_taken`.
