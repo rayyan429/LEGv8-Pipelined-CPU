@@ -1,0 +1,14 @@
+# Compiled simulations (iverilog output)
+ALU/ALU
+Control_SingleCycle/SC_Control
+Control_SingleCycle/singlecycle
+NextPC/NextPC
+SignExtender/signext
+RegisterFile/RegisterFile
+*.vvp
+trace_sim
+bench_sim
+
+# Python
+__pycache__/
+*.pyc
