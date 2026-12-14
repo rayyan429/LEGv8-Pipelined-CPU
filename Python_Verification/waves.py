@@ -60,7 +60,7 @@ WAVES = [
      ["+start=bc", "+stop=d0", "+vcd=load_use_stall.vcd"],
      [("uut.CLK", "b"), ("uut.currentpc[63:0]", "h"), ("uut.IFID_instruction[31:0]", "h"),
       ("uut.IDEX_instruction[31:0]", "h"), ("uut.IDEX_MemRead", "b"), ("uut.stall", "b"),
-      ("uut.ForwardA[1:0]", "b")],
+      ("uut.ForwardA[1:0]", "b"), ("uut.ForwardB[1:0]", "b")],   # ForwardB: STUR's store data
      "Program 7: the CPU waits exactly 1 cycle and inserts a bubble"),
 
     ("branch_prediction", PIPE, "PipelinedWave_tb", PIPE_FILES, "branch_prediction.vcd",
