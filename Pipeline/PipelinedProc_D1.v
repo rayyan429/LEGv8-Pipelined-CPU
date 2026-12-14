@@ -7,7 +7,7 @@
 //     (the one case forwarding can't fix).
 //   - Branches decided in MEM, always guess "not taken" (PC+4).
 //     A taken branch flushes the 3 wrong instructions behind it -> 3 wasted cycles.
-// Benchmark CPI (all 3 benchmarks): 1.69, 1.42x faster than "before"
+// Benchmark CPI (all 4 benchmarks): 1.77, 1.41x faster than "before"
 // ============================================================
 
 // Without pipelining a good amount of our hardware remains idle during a clock cycle 

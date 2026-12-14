@@ -8,7 +8,7 @@
 //   - 2-bit branch predictor: 64 counters remember what each branch did recently.
 //     IF guesses the moment the branch is fetched. Right guess -> 0 wasted cycles,
 //     wrong guess -> 1. B (unconditional) is always guessed right.
-// Benchmark CPI (all 3 benchmarks): 1.35, 1.78x faster than "before"
+// Benchmark CPI (all 4 benchmarks): 1.41, 1.77x faster than "before"
 // ============================================================
 
 // Without pipelining a good amount of our hardware remains idle during a clock cycle 
