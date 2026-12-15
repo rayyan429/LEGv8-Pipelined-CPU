@@ -97,11 +97,9 @@ Forwarding cuts data-hazard stall cycles on this benchmark by 76%, down to exact
 
 ## Pipeline Diagram
 
-<img src="Diagrams/pipeline.png" alt="5-stage pipeline: IF, ID, EX, MEM, WB with pipeline registers" width="900">
+<img src="Diagrams/pipeline.png" alt="Final 5-stage pipeline (D3): branch predictor in IF, branch unit in ID, forwarding paths into EX and ID, hazard detection stall and flush paths" width="900">
 
-The base 5-stage layout with its four pipeline registers. On top of this, the final design (D3) adds the forwarding unit, the load-use hazard unit, branch resolution in ID, and the branch predictor in IF.
-
-<sub>Figure: "Internal Architecture of the Pipelined MIPS (5 Stages)", [ResearchGate](https://www.researchgate.net/figure/nternal-Architecture-of-the-Pipelined-MIPS-5-Stages_fig60_278636144).</sub>
+The final design (D3). Yellow lines are the forwarding paths (EX/MEM and MEM/WB into EX, plus EX/MEM into ID for branch operands). Red dashed lines are the load-use stall, which holds the PC and IF/ID and inserts a bubble, and the redirect that flushes 1 instruction after a wrong branch guess. Blue lines are control signals.
 
 ## Single-Cycle Datapath and Control
 
