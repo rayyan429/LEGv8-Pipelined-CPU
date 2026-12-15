@@ -97,7 +97,7 @@ Forwarding cuts data-hazard stall cycles on this benchmark by 76%, down to exact
 
 ## Pipeline Diagram
 
-<img src="Diagrams/pipeline.png" alt="Final 5-stage pipeline (D3): branch predictor in IF, branch unit in ID, forwarding paths into EX and ID, hazard detection stall and flush paths" width="900">
+<img src="Diagrams/pipeline-d3.png" alt="Final 5-stage pipeline (D3): branch predictor in IF, branch unit in ID, forwarding paths into EX and ID, hazard detection stall and flush paths" width="900">
 
 The final design (D3). Yellow lines are the forwarding paths (EX/MEM and MEM/WB into EX, plus EX/MEM into ID for branch operands). Red dashed lines are the load-use stall, which holds the PC and IF/ID and inserts a bubble, and the redirect that flushes 1 instruction after a wrong branch guess. Blue lines are control signals.
 
