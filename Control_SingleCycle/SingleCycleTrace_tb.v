@@ -1,21 +1,3 @@
-
-# PRINTS WHEN A WRITE NSTRUCTION FINISHES
-
-
-`timescale 1ns / 1ps
-`default_nettype none                 
-`define HalfClockPeriod 60                // full clock period is 120 ns
-
-module SingleCycleTrace_tb;
-// INPUTS
-reg        CLK;
-reg        Reset;
-reg [63:0] startPC;
-reg [63:0] stopPC;                        // new: the PC to stop after
-
-// OUTPUTS
-wire [63:0] MemtoRegOut;                 
-wire [63:0] currentPC;
 `timescale 1ns / 1ps
 `default_nettype none
 `define HalfClockPeriod 60                // full clock period is 120 ns

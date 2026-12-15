@@ -10,9 +10,10 @@
 ## unit/
 | File | Testbench |
 |---|---|
-| `alu.png` | ALU_tb.v |
+| `alu.png`, `alu_edge.png` | ALU_tb.v |
 | `control.png` | SingleCycleControl_tb.v |
 | `nextpc.png` | NextPClogic_tb.v |
 | `registerfile.png` | RegisterFile_tb.v |
+| `signext.png` | SignExtender_tb.v |
 
-Make any of them with `python3 waves.py <name>` from `Python_Verification/` (see the main README, How to Run, step 5).
+All of these are drawn from the simulation by `waves.py`. Make any of them with `python3 waves.py <name>` from `Python_Verification/` (see the main README, How to Run, step 5).

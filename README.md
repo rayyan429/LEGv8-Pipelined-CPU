@@ -147,36 +147,33 @@ Benchmarks are written in assembly in [`bench.py`](Python_Verification/bench.py)
 
 ## Waveforms
 
+All waveforms are drawn straight from the simulation (`.vcd`) by [`waves.py`](Python_Verification/waves.py). Instructions are shown as assembly, and the pipeline ones are numbered by clock cycle.
+
 ### 1. Forwarding: Program 3 (MUL), `0x58–0x60`
-A result goes straight to the next instruction without waiting. When the MUL reaches EX, `ForwardB = 10` takes X10 from EX/MEM (1 instruction ahead) and `ForwardA = 01` takes X9 from MEM/WB (2 ahead), so `EX_aluout` = 6 × 7 = `0x2A` with no stall.
 
 <img src="Waveforms/pipeline/forwarding.png" alt="Forwarding waveform">
 
-**What you're seeing:** `MOVZ X9, #6` and `MOVZ X10, #7` go through the pipeline back to back, with `MUL X11, X9, X10` (`9B0A7D2B`) right behind them. At ~550 ns the MUL is in EX, but neither value has been written to the register file yet. The forwarding unit sets `ForwardB = 10` to take X10 = 7 from EX/MEM, and `ForwardA = 01` to take X9 = 6 from MEM/WB. `EX_fwdA`/`EX_fwdB` show 6 and 7, and `EX_aluout` gives `0x2A` (42) that same cycle. A new instruction enters every cycle, so there's no stall. (The red `x` values belong to MOVZ/LSL, which don't read those registers, so the ALU ignores them.)
+**What you're seeing:** `MOVZ X9, #6` and `MOVZ X10, #7` go down the pipeline back to back, with `MUL X11, X9, X10` right behind them. In **cycle 4** the MUL is in EX, but neither X9 nor X10 has been written to the register file yet. The forwarding unit takes X10 = 7 from **EX/MEM** (the instruction 1 ahead) and X9 = 6 from **MEM/WB** (2 ahead), so `EX_aluout` is `0x2A` (42) that same cycle. A new instruction enters every cycle, with no stall. (The `x` in cycles 2–3 is the MOVZs' unused register inputs: MOVZ doesn't read registers, so the ALU ignores them.)
 
 ### 2. Load-use stall: Program 7, `0xBC–0xD0`
-The CPU waits exactly 1 cycle and inserts a bubble. Each time a load (`IDEX_MemRead = 1`) is followed by an instruction that needs its value, `stall` goes high for one cycle: `currentpc` and `IFID_instruction` hold still, and `IDEX_instruction` becomes a NOP (`8B1F03FF`). The waiting instruction then gets the loaded value forwarded from MEM/WB (`ForwardA = 01`).
 
 <img src="Waveforms/pipeline/load_use_stall.png" alt="Load-use stall waveform">
 
-**What you're seeing:** three loads, each used by the very next instruction:
-1. **~300 ns:** `LDUR X1` (`F84003E1`) is in EX and `ADD X2, X1, X1` (`8B010022`) is waiting in ID. `stall` goes high for one cycle and `currentpc` holds at `0xC4`. A NOP (`8B1F03FF`) goes into EX in place of the ADD. Next cycle the ADD moves on and gets X1 through `ForwardA = 01`.
-2. **~660 ns:** the same thing for `LDUR X3` → `STUR X3` (`F80383E3`): one stall, one bubble.
-3. **~1020 ns:** the same for `LDUR X4` → `SUB X5, X4, X2` (`CB020085`), and the SUB gets X4 through `ForwardA = 01`.
+**What you're seeing:** three loads, each followed by an instruction that needs the loaded value.
+- **Cycle 3:** `LDUR X1` is in EX (`IDEX_MemRead = 1`) and `ADD X2, X1, X1` is in ID. The value only exists after MEM, so `stall` goes high: the PC holds at `0xC4`, the ADD stays in ID, and a NOP (bubble) goes into EX instead (cycle 4).
+- **Cycle 5:** the ADD reaches EX and gets X1 forwarded from **MEM/WB** on both inputs.
+- **Cycles 6 and 9:** the same for `LDUR X3` → `STUR X3` (store data forwarded through ForwardB in cycle 8) and `LDUR X4` → `SUB X5, X4, X2` (cycle 11).
 
-Each stall lasts exactly 1 cycle, the minimum, because a loaded value only exists after MEM.
+Each stall costs exactly 1 cycle, the minimum possible.
 
-### 3. Branch prediction: Program 5 (CBNZ loop), `0x70–0x84`, on D3
-The predictor learns the loop. Watch `ID_redirect` fire on the first iteration (wrong guess), then stay low once the `bht` counter for the CBNZ moves to "taken" and `IF_predtaken` matches `ID_taken`.
+### 3. Branch prediction: Program 5 (CBNZ loop), `0x70–0x84`
 
 <img src="Waveforms/pipeline/branch_prediction.png" alt="Branch prediction waveform">
 
-**What you're seeing:** the loop `ADDI` (`9100094A`) → `SUBI` (`D1000529`) → `CBNZ` (`B5FFFFC9`) running after the predictor has already learned it. (The first iteration, where it guesses wrong, is just before this window.)
-- **Every time IF fetches the CBNZ, `IF_predtaken` goes high:** the 2-bit counter says "taken". Fetch jumps straight back to `0x78` instead of fetching the next instruction.
-- **In ID, `IFID_predtaken` matches `ID_taken`,** so `ID_redirect` stays low. A correct guess costs nothing.
-- **`bht_watch` goes from `10` (weakly taken) to `11` (strongly taken) at ~1500 ns.** The counter becomes more confident each time it's right.
-- **The CBNZ sits in ID for 2 cycles each time.** It needs X9 from the SUBI right before it, so it waits 1 cycle for the value (the branch-operand stall). The short red mark on `ID_taken` is that waiting cycle, when the value isn't known yet. It's ignored because the CBNZ isn't decided while stalled.
-- **At the far right, the loop exits:** X9 reaches 0 and the CBNZ isn't taken, but the counter guessed taken. `ID_redirect` fires and one wrong-path instruction is flushed. The counter drops only to `10`, so it would still predict the loop correctly the next time it runs.
+**What you're seeing:** the loop `ADDI` → `SUBI` → `CBNZ` running 5 times while the 2-bit predictor learns it.
+- **Cycles 5–8, first iteration:** the counter starts at `01` (weakly not-taken), so IF fetches past the CBNZ to `0x84`. The CBNZ waits 1 cycle in ID for X9 from the SUBI (cycle 6). In cycle 7 it turns out taken, the guess was wrong, so `ID_redirect` fires and the wrong-path instruction is flushed (the NOP in cycle 8). The counter moves to `10`.
+- **Cycles 10–21, middle iterations:** now `IF_predtaken` goes high as soon as the CBNZ is fetched, and fetch jumps straight back to `0x78`. In ID the guess matches `ID_taken`, so there's no redirect and no flush. The counter climbs to `11` (strongly taken).
+- **Cycle 24, loop exit:** X9 reaches 0, so the CBNZ isn't taken, but the counter guessed taken. That's the second and last wrong guess. The counter only drops to `10`, so the next time this loop runs, it's predicted correctly from the start.
 
 ### Unit testbenches
 
@@ -186,38 +183,47 @@ One building block at a time, from its own testbench.
 
 <img src="Waveforms/unit/alu.png" alt="ALU waveform">
 
-**What you're seeing:** the same random `BusA` and `BusB` run through the operations one after another. With `ALUCtrl = 0100` (MUL), `BusW` is the low 64 bits of A × B. At 4210 it switches to `0101` (PassB), and `BusW` becomes an exact copy of `BusB`. At 4220 it moves on to `0110` (LSL). `Zero` stays low because none of these results is 0. The testbench checks every result against its own calculation: 100 random pairs × 8 operations, plus edge cases like overflow, (−1) × (−1) and shifts by 0 and 63.
+**What you're seeing:** one random input pair going through all 8 operations. In every step `BusW` (the ALU's result) matches `expW` (the testbench's own calculation). For example, PassB copies `BusB` straight through. The testbench does this for 100 random pairs, plus the edge cases below.
 
-#### NextPC
+<img src="Waveforms/unit/alu_edge.png" alt="ALU edge cases">
 
-<img src="Waveforms/unit/nextpc.png" alt="NextPC waveform">
-
-**What you're seeing:** two of the 16 control combinations the testbench steps through.
-- **Before 800:** `Uncondbranch = 1` (a B instruction), so `NextPC = CurrentPC + SignExtImm64`: the branch target.
-- **After 800:** `Branch = 0` and `Uncondbranch = 0`, so nothing branches and `NextPC = CurrentPC + 4`. The last bits go from `...101111` to `...110011` (+4).
-
-#### Register file
-
-<img src="Waveforms/unit/registerfile.png" alt="Register file waveform">
-
-**What you're seeing:** a write, then a read of the same register.
-- **At 155 ns:** the clock rises with `RegWr = 1` and `RW = 00111`, which stores `BusW` into X7.
-- **At 156 ns:** both read ports switch to X7 (`RA = 00111`, `RB = 7`).
-- **At 159 ns:** `BusA` and `BusB` change to exactly the value written. The 3 ns gap is the output delay in `RegisterFile.v`. Writes happen only on the clock edge, and reads are available straight away.
+**Edge cases:** adding 1 to the largest value wraps to 0 and sets `Zero`. 6 × 7 = `0x2A`. (−1) × (−1) = 1. 2³² × 2³² overflows 64 bits, so the result is 0 and `Zero` is set. Shifts by 63 move a bit from one end to the other, and LSR fills with 0s (not sign bits).
 
 #### Control unit
 
 <img src="Waveforms/unit/control.png" alt="Control unit waveform">
 
-**What you're seeing:** the control signals for `LDUR` (opcode `11111000010`), the first instruction the testbench checks.
-- **`MemRead = 1` and `MemtoReg = 1`:** read data memory and write that value (not the ALU result) to a register (`RegWrite = 1`).
-- **`ALUSrc = 1`, `ALUOp = 0010` (ADD), `SignOp = 001` (D-type):** the ALU adds the base register to the sign-extended 9-bit offset to get the address.
-- **`MemWrite`, `Branch` and `Uncondbranch` are 0:** a load doesn't store or branch.
-- **`Reg2Loc = x` (red):** a don't-care. LDUR never reads a second register, so the control table leaves it unset.
+**What you're seeing:** the control signals for every instruction type.
+- **LDUR** reads memory (`MemRead`) and writes the loaded value to a register (`MemtoReg`, `RegWrite`).
+- **STUR** writes memory (`MemWrite`) and no register.
+- **R-type** (ADD, AND, ORR, SUB, MUL) uses two registers (`ALUSrc = 0`). LSL/LSR and the immediates use `ALUSrc = 1`, with the matching `SignOp`.
+- **CBZ/CBNZ** set `Branch`, and **B** sets `Uncondbranch`.
+- **An unsupported opcode** sets everything to 0.
 
-The testbench goes on to check every opcode the same way (75 tests), including the added MUL, LSL, LSR and CBNZ.
+`x` is a don't-care: a signal that instruction never uses. The testbench checks all 75 cases.
 
-To make any of these yourself, see [How to Run, step 5](#5-make-the-waveforms).
+#### NextPC
+
+<img src="Waveforms/unit/nextpc.png" alt="NextPC waveform">
+
+**What you're seeing:** one check from each kind of branch decision. `NextPC` is the branch target (`CurrentPC + SignExtImm64`) for B, for CBZ when the value is 0, and for CBNZ when it isn't. In every other case it's `CurrentPC + 4`. `NextPC` matches the expected value in every case. The testbench runs all 16 input combinations, 10 random PCs each.
+
+#### Register file
+
+<img src="Waveforms/unit/registerfile.png" alt="Register file waveform">
+
+**What you're seeing:**
+- **Left:** with `RegWr = 1`, the value on `BusW` is written into X1 on the rising clock edge. Reading X1 right after returns it (3 ns later, the read delay).
+- **Middle:** with `RegWr = 0`, a new value on `BusW` is ignored, and X1 still reads its old value.
+- **Right:** writing `DEADBEEFDEADBEEF` to X31 (XZR) has no effect, and XZR still reads 0.
+
+#### Sign extender
+
+<img src="Waveforms/unit/signext.png" alt="Sign extender waveform">
+
+**What you're seeing:** one check from each immediate type. D, CB and B offsets are sign-extended: a negative offset fills the top bits with `F`s, and CB/B are also multiplied by 4. I-type and shamt are zero-extended. MOVZ places its 16-bit value at the position `hw` selects (here bits 63–48). `SignExtOut` matches the expected value every time.
+
+To make these yourself, see [How to Run, step 5](#5-make-the-waveforms).
 
 ---
 
@@ -320,16 +326,17 @@ iverilog -o singlecycle_tb Control_SingleCycle/SingleCycleProcTest.v Control_Sin
 ### 5. Make the waveforms
 
 ```bash
-sudo apt install gtkwave
 cd Python_Verification
-python3 waves.py                    # all 8 waveforms
-python3 waves.py alu open           # just one, then open it in GTKWave
+python3 waves.py                    # simulate + draw all of them
+python3 waves.py forwarding         # just one
 ```
 
-Names: `alu`, `control`, `nextpc`, `registerfile`, `signext` (unit testbenches) and `forwarding`, `load_use_stall`, `branch_prediction` (pipeline, final CPU). Each one writes a `.vcd` and a `.gtkw` layout into `Waveforms/unit/` or `Waveforms/pipeline/`. The layout opens with the right signals already added:
+Names: `alu`, `control`, `nextpc`, `registerfile`, `signext` (unit testbenches) and `forwarding`, `load_use_stall`, `branch_prediction` (pipeline, final CPU). Each one simulates its testbench and writes the `.png` used in this README into `Waveforms/unit/` or `Waveforms/pipeline/` (needs `matplotlib`).
+
+It also writes the raw `.vcd` and a `.gtkw` layout, to explore a waveform interactively in GTKWave (`sudo apt install gtkwave`):
 
 ```bash
-gtkwave ../Waveforms/pipeline/forwarding.gtkw
+python3 waves.py forwarding open    # or: gtkwave ../Waveforms/pipeline/forwarding.gtkw
 ```
 
 ### 6. Run one program on its own
@@ -378,7 +385,9 @@ python3 legv8_iss.py --start 0x70 --stop 0x84 --verbose   # golden model, Progra
 │   ├── legv8_iss.py               # Golden-model instruction-set simulator
 │   ├── verify.py                  # Verilog vs. golden model, line by line
 │   ├── bench.py                   # Assembler, benchmark programs, CPI measurement
-│   ├── waves.py                   # Makes all 8 waveforms + GTKWave layouts
+│   ├── waves.py                   # Simulates and draws every waveform in this README
+│   ├── wave_plot.py               # Draws a .vcd waveform as a PNG
+│   ├── vcd.py                     # Reads .vcd waveform files
 │   └── paths.py                   # Finds source files across the folders
 ├── results.md                     # Full benchmark results (generated by bench.py)
 ├── results_cpi.png                # CPI per benchmark chart
