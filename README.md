@@ -1,6 +1,6 @@
 # LEGv8 5-Stage Pipelined CPU (Verilog)
 
-Originally a single-cycle LEGv8 CPU from ECEN 350: Computer Architecture, independently extended into a 5-stage pipeline with forwarding, hazard detection and a 2-bit branch predictor with additional instructions. Further verified against my own Python single model. **1.78x faster** than the no-forwarding baseline (2.97x the single-cycle throughput).
+Originally a single-cycle LEGv8 CPU from ECEN 350: Computer Architecture, independently extended into a 5-stage pipeline with forwarding, hazard detection and a 2-bit branch predictor with additional instructions. Further verified against my own Python single core model. **1.78x faster** than the no-forwarding baseline (2.97x the single-cycle throughput).
 
 ---
 
